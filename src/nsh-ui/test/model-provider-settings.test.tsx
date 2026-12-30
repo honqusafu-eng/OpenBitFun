@@ -266,6 +266,44 @@ test("a new provider keeps its connection across steps and saves discovered mode
   });
 });
 
+test("the key link follows the chosen preset and never uses the key or a custom endpoint", async () => {
+  const preset = (id: string, help_url?: string) => ({
+    id, name: id, help_url, endpoints: [{ base_url: `https://${id}.example/v1`, api_format: "openai" }],
+  });
+  const providers = [
+    preset("alpha", "https://alpha.example/keys"),
+    preset("beta", "https://console.example/keys"),
+    preset("missing"),
+    preset("unsafe", "javascript:alert(1)"),
+    preset("insecure", "http://example.test/keys"),
+    preset("credentials", "https://user:pass@example.test/keys"),
+  ];
+  const backend = createBackend({ modelCatalog: { provider_catalog: { providers } } });
+  const app = await open("../App.tsx", { width: 1024, height: 860, platform: "macos", host: { handlers: backend.handlers } });
+  await app.press("Settings");
+  await app.press("nav-settings-page-models");
+  await app.press("add-model");
+  await app.waitFor("model-catalog-provider-alpha");
+  expect(app.shows("model-get-api-key")).toBe(false);
+  await app.press("model-catalog-provider-alpha");
+  await app.type("model-api-key", "fixture-only");
+  expect(app.openedUrls()).toEqual([]);
+  await app.press("model-get-api-key");
+  await app.press("model-catalog-provider-beta");
+  await app.press("model-get-api-key");
+  expect(app.openedUrls()).toEqual(["https://alpha.example/keys", "https://console.example/keys"]);
+  await app.clear("model-base-url");
+  await app.type("model-base-url", "https://my-proxy.example/v1");
+  expect(app.shows("model-get-api-key")).toBe(false);
+  for (const id of ["missing", "unsafe", "insecure", "credentials"]) {
+    await app.press(`model-catalog-provider-${id}`);
+    expect(app.shows("model-get-api-key")).toBe(false);
+  }
+  await app.press("model-catalog-provider-alpha");
+  await app.press("model-catalog-provider-custom");
+  expect(app.shows("model-get-api-key")).toBe(false);
+});
+
 test("provider presets expand, collapse and search the full catalog", async () => {
   const backend = createBackend({ modelCatalog: { provider_catalog: catalog } });
   const app = await open("../App.tsx", { width: 1024, height: 860, platform: "macos", host: { handlers: backend.handlers } });
