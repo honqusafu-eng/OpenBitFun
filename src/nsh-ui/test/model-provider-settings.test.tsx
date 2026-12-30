@@ -304,6 +304,40 @@ test("the key link follows the chosen preset and never uses the key or a custom 
   expect(app.shows("model-get-api-key")).toBe(false);
 });
 
+test("switching to Xindu previews the offline catalog without sending another provider's credentials", async () => {
+  const providers = catalog.providers.filter(p => p.id === "openai" || p.id === "xindu").map(p => ({
+    ...p, models: p.model_policy.curated_models.map(id => ({ id })),
+  }));
+  const backend = createBackend({ modelCatalog: { provider_catalog: { providers } } });
+  const invoke = backend.handlers["openbitfun.invoke"];
+  let discoveryCalls = 0;
+  const handlers = { ...backend.handlers, "openbitfun.invoke": (data: unknown) => {
+    const { action } = data as { action: string };
+    if (action === "get_ai_model_settings") return { ok: true, value: { models: [], providers: [] }, transport: "dev" };
+    if (action === "list_ai_models_by_config") {
+      discoveryCalls++;
+      return { ok: true, value: [], transport: "dev" };
+    }
+    return invoke(data);
+  } };
+  const app = await open("../App.tsx", { width: 1440, height: 1000, platform: "macos", host: { handlers } });
+  await app.press("Settings");
+  await app.press("nav-settings-page-models");
+  await app.press("add-model");
+  await app.press("model-catalog-provider-openai");
+  await app.type("model-api-key", "fixture-only");
+  await app.press("model-more-options");
+  await app.type("model-custom-headers", "X-Test-Token: fixture-only");
+  await app.press("model-more-options");
+  await app.press("model-catalog-provider-xindu");
+  expect(app.value("model-base-url")).toBe("https://xindu.xyz/v1");
+  await app.press("model-get-api-key");
+  expect(app.openedUrls()).toEqual(["https://xindu.xyz"]);
+  await app.press("save-model");
+  await app.waitFor("model-discovery-option-gpt-6.3-astra");
+  expect(discoveryCalls).toBe(0);
+});
+
 test("provider presets expand, collapse and search the full catalog", async () => {
   const backend = createBackend({ modelCatalog: { provider_catalog: catalog } });
   const app = await open("../App.tsx", { width: 1024, height: 860, platform: "macos", host: { handlers: backend.handlers } });
